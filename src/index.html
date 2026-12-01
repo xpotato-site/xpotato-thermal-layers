@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self'; style-src-attr 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>多層壁の熱流束と温度分布</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <header class="page-head wrap">
+    <h1>多層壁の<wbr><span>熱流束と温度分布</span></h1>
+    <p>定常状態では、どの層を通る熱流束も同じです。層を入れ替えて、境界の温度と各層の傾きを確かめましょう。</p>
+  </header>
+  <main class="dashboard wrap">
+    <section class="panel editor" aria-labelledby="input-heading">
+      <div class="editor-heading">
+        <h2 id="input-heading">壁の条件</h2>
+        <a id="results-jump" href="#result-heading" hidden>計算結果へ</a>
+      </div>
+      <fieldset class="boundary">
+        <legend>外側の壁面温度</legend>
+        <div class="pair">
+          <label>左表面（°C）<input id="temp-left" type="text" inputmode="decimal" value="80" spellcheck="false" autocomplete="off" aria-describedby="limits"></label>
+          <label>右表面（°C）<input id="temp-right" type="text" inputmode="decimal" value="15" spellcheck="false" autocomplete="off" aria-describedby="limits"></label>
+        </div>
+        <button type="button" id="swap-sides">左右の温度を交換</button>
+      </fieldset>
+      <h3 class="stack-heading">左からの層順</h3>
+      <div id="editors"></div>
+      <button type="button" id="layer-add">層を追加</button>
+      <p id="limits" class="note">計算例の範囲は 1〜6 層、表面温度 −273.15〜10000 °C、厚さ 0.1〜1000 mm、熱伝導率 0.001〜5000 W/(m·K) です。半角の数値と指数表記が使えます。</p>
+      <p id="status" role="status" aria-live="polite" aria-atomic="true"></p>
+    </section>
+    <section id="results" class="panel results" aria-labelledby="result-heading" hidden>
+      <h2 id="result-heading" tabindex="-1">熱流束と温度分布</h2>
+      <div class="flux-summary">
+        <div><span class="caption">全層を通る熱流束 q″</span><strong id="heat-flux"></strong> <span>W/m²</span></div>
+        <div><b id="direction"></b><span class="caption">左から右を正とする</span></div>
+      </div>
+      <p class="resistance">合計熱抵抗（単位面積あたり） <b id="total-r"></b> m²·K/W</p>
+      <figure>
+        <figcaption><strong>壁断面と温度</strong><span>帯の幅は厚さに比例し、破線は同じ位置を示します。温度軸は左右の表面温度に合わせます。</span></figcaption>
+        <svg id="wall-graph" xmlns="http://www.w3.org/2000/svg" viewBox="-62 0 462 220" role="img" aria-labelledby="graph-title graph-desc"></svg>
+        <ul id="interface-values" aria-label="層の境界の位置と温度"></ul>
+      </figure>
+      <dl class="endpoints pair">
+        <div><dt>左表面温度</dt><dd id="surface-left"></dd></div>
+        <div><dt>右表面温度</dt><dd id="surface-right"></dd></div>
+      </dl>
+      <h3>各層の温度変化</h3>
+      <p class="note">ΔT は右端温度から左端温度を引いた値です。層にフォーカスすると図の対応箇所が強調されます。</p>
+      <div id="layer-results"></div>
+    </section>
+  </main>
+  <aside class="model-note wrap" aria-labelledby="model-heading">
+    <h2 id="model-heading">計算の前提</h2>
+    <p>断面積が一定の平面壁を、厚さ方向にだけ熱が伝わります。定常・発熱なし・各層の熱伝導率 k は一定とし、完全に接触した層の境界では温度が連続します。</p>
+    <p>厚さ L を m に換算すると、各層の熱抵抗は R″ = L/k。熱流束は q″ =（左表面温度 − 右表面温度）/ ΣR″、温度の傾きは −q″/k、各層の温度変化は ΔT = −q″R″ です。</p>
+  </aside>
+  <noscript><p class="wrap">計算と図の表示には JavaScript を有効にしてください。</p></noscript>
+  <template id="editor-template">
+    <fieldset class="layer-editor" data-editor-row>
+      <legend></legend>
+      <div class="fields">
+        <label>厚さ L（mm）<input type="text" data-thickness inputmode="decimal" spellcheck="false" autocomplete="off" aria-describedby="limits"></label>
+        <label>熱伝導率 k（W/(m·K)）<input type="text" data-conductivity inputmode="decimal" spellcheck="false" autocomplete="off" aria-describedby="limits"></label>
+      </div>
+      <div class="actions"><button type="button" data-move="up">上へ</button><button type="button" data-move="down">下へ</button><button type="button" data-remove>削除</button></div>
+    </fieldset>
+  </template>
+</body>
+</html>
