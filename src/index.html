@@ -11,56 +11,79 @@
 </head>
 <body>
   <header class="page-head wrap">
-    <h1>多層壁の<wbr><span>熱流束と温度分布</span></h1>
-    <p>定常状態では、どの層を通る熱流束も同じです。層を入れ替えて、境界の温度と各層の傾きを確かめましょう。</p>
+    <h1>多層壁の熱流束と温度分布</h1>
+    <button type="button" id="reverse-order" data-compare-start aria-controls="comparison" disabled>層順を逆にして比較</button>
   </header>
-  <main class="dashboard wrap">
-    <section class="panel editor" aria-labelledby="input-heading">
-      <div class="editor-heading">
-        <h2 id="input-heading">壁の条件</h2>
-        <a id="results-jump" href="#result-heading" hidden>計算結果へ</a>
-      </div>
-      <fieldset class="boundary">
-        <legend>外側の壁面温度</legend>
-        <div class="pair">
-          <label>左表面（°C）<input id="temp-left" type="text" inputmode="decimal" value="80" spellcheck="false" autocomplete="off" aria-describedby="limits"></label>
-          <label>右表面（°C）<input id="temp-right" type="text" inputmode="decimal" value="15" spellcheck="false" autocomplete="off" aria-describedby="limits"></label>
+  <main class="wrap">
+    <p id="status" role="status" aria-live="polite" aria-atomic="true"></p>
+    <section id="results" aria-labelledby="result-heading" hidden>
+      <h2 id="result-heading" class="visually-hidden" tabindex="-1">層順と温度分布</h2>
+      <div id="comparison" data-state="single">
+        <div id="compare-verdict">
+          <section id="after" class="plot-card" aria-labelledby="after-heading">
+            <header class="plot-head">
+              <h3 id="after-heading" aria-live="polite" aria-atomic="true"><span data-phase>現在</span> <span data-role="order"></span></h3>
+              <p class="flux"><span data-flux-label>熱流束 q″</span> <strong id="heat-flux" data-role="flux"></strong> W/m²</p>
+            </header>
+            <svg id="wall-graph" class="wall-plot" xmlns="http://www.w3.org/2000/svg" viewBox="8 2 384 218" role="img" aria-labelledby="graph-title graph-desc"></svg>
+            <ul id="interface-values" class="interfaces" aria-label="現在の層の境界の位置と温度"></ul>
+          </section>
         </div>
-        <button type="button" id="swap-sides">左右の温度を交換</button>
-      </fieldset>
-      <h3 class="stack-heading">左からの層順</h3>
-      <div id="editors"></div>
-      <button type="button" id="layer-add">層を追加</button>
-      <p id="limits" class="note">計算例の範囲は 1〜6 層、表面温度 −273.15〜10000 °C、厚さ 0.1〜1000 mm、熱伝導率 0.001〜5000 W/(m·K) です。半角の数値と指数表記が使えます。</p>
-      <p id="status" role="status" aria-live="polite" aria-atomic="true"></p>
-    </section>
-    <section id="results" class="panel results" aria-labelledby="result-heading" hidden>
-      <h2 id="result-heading" tabindex="-1">熱流束と温度分布</h2>
-      <div class="flux-summary">
-        <div><span class="caption">全層を通る熱流束 q″</span><strong id="heat-flux"></strong> <span>W/m²</span></div>
-        <div><b id="direction"></b><span class="caption">左から右を正とする</span></div>
       </div>
-      <p class="resistance">合計熱抵抗（単位面積あたり） <b id="total-r"></b> m²·K/W</p>
-      <figure>
-        <figcaption><strong>壁断面と温度</strong><span>帯の幅は厚さに比例し、破線は同じ位置を示します。温度軸は左右の表面温度に合わせます。</span></figcaption>
-        <svg id="wall-graph" xmlns="http://www.w3.org/2000/svg" viewBox="-62 0 462 220" role="img" aria-labelledby="graph-title graph-desc"></svg>
-        <ul id="interface-values" aria-label="層の境界の位置と温度"></ul>
-      </figure>
-      <dl class="endpoints pair">
-        <div><dt>左表面温度</dt><dd id="surface-left"></dd></div>
-        <div><dt>右表面温度</dt><dd id="surface-right"></dd></div>
-      </dl>
-      <h3>各層の温度変化</h3>
-      <p class="note">ΔT は右端温度から左端温度を引いた値です。層にフォーカスすると図の対応箇所が強調されます。</p>
-      <div id="layer-results"></div>
+      <p class="reading-key">帯の数値は各層の温度変化 ΔT（右端 − 左端）。熱流束 q″ は右向きが正です。</p>
     </section>
+    <details id="settings">
+      <summary>壁の条件と詳細計算</summary>
+      <div class="detail-grid">
+        <section class="editor" aria-labelledby="input-heading">
+          <div class="editor-heading">
+            <h2 id="input-heading">壁の条件</h2>
+            <a id="results-jump" href="#result-heading" hidden>計算結果へ</a>
+          </div>
+          <fieldset class="boundary">
+            <legend>外側の壁面温度</legend>
+            <div class="pair">
+              <label>左表面（°C）<input id="temp-left" type="text" inputmode="decimal" value="80" spellcheck="false" autocomplete="off" aria-describedby="limits"></label>
+              <label>右表面（°C）<input id="temp-right" type="text" inputmode="decimal" value="15" spellcheck="false" autocomplete="off" aria-describedby="limits"></label>
+            </div>
+            <button type="button" id="swap-sides">左右の温度を交換</button>
+          </fieldset>
+          <h3 class="stack-heading">左からの層順</h3>
+          <div id="editors"></div>
+          <button type="button" id="layer-add">層を追加</button>
+          <p id="limits" class="note">計算例の範囲は 1〜6 層、表面温度 −273.15〜10000 °C、厚さ 0.1〜1000 mm、熱伝導率 0.001〜5000 W/(m·K) です。半角の数値と指数表記が使えます。</p>
+        </section>
+        <section id="calculation-details" aria-labelledby="detail-heading" hidden>
+          <h2 id="detail-heading">現在の計算結果</h2>
+          <p class="detail-line">熱流の向き　<b id="direction"></b></p>
+          <p class="detail-line">合計熱抵抗（単位面積あたり） <b id="total-r"></b> m²·K/W</p>
+          <dl class="endpoints pair">
+            <div><dt>左表面温度</dt><dd id="surface-left"></dd></div>
+            <div><dt>右表面温度</dt><dd id="surface-right"></dd></div>
+          </dl>
+          <h3>各層の温度変化</h3>
+          <p class="note">帯の幅は厚さに比例し、破線は帯と温度曲線の同じ位置を示します。層にフォーカスすると図の対応箇所が強調されます。</p>
+          <div id="layer-results"></div>
+        </section>
+      </div>
+      <aside class="model-note" aria-labelledby="model-heading">
+        <h2 id="model-heading">計算の前提</h2>
+        <p>断面積が一定の平面壁を、厚さ方向にだけ熱が伝わります。定常・発熱なし・各層の熱伝導率 k は一定とし、完全に接触した層の境界では温度が連続します。</p>
+        <p>厚さ L を m に換算すると、各層の熱抵抗は R″ = L/k。熱流束は q″ =（左表面温度 − 右表面温度）/ ΣR″、温度の傾きは −q″/k、各層の温度変化は ΔT = −q″R″ です。</p>
+      </aside>
+    </details>
   </main>
-  <aside class="model-note wrap" aria-labelledby="model-heading">
-    <h2 id="model-heading">計算の前提</h2>
-    <p>断面積が一定の平面壁を、厚さ方向にだけ熱が伝わります。定常・発熱なし・各層の熱伝導率 k は一定とし、完全に接触した層の境界では温度が連続します。</p>
-    <p>厚さ L を m に換算すると、各層の熱抵抗は R″ = L/k。熱流束は q″ =（左表面温度 − 右表面温度）/ ΣR″、温度の傾きは −q″/k、各層の温度変化は ΔT = −q″R″ です。</p>
-  </aside>
   <noscript><p class="wrap">計算と図の表示には JavaScript を有効にしてください。</p></noscript>
+  <template id="before-template">
+    <section id="before" class="plot-card" aria-labelledby="before-heading">
+      <header class="plot-head">
+        <h3 id="before-heading"><span data-phase>変更前</span> <span data-role="order"></span></h3>
+        <p class="flux"><span data-flux-label>共通 q″</span> <strong data-role="flux"></strong> W/m²</p>
+      </header>
+      <svg id="before-graph" class="wall-plot" xmlns="http://www.w3.org/2000/svg" viewBox="8 2 384 218" role="img" aria-labelledby="before-graph-title before-graph-desc"></svg>
+      <ul class="interfaces" aria-label="変更前の層の境界の位置と温度"></ul>
+    </section>
+  </template>
   <template id="editor-template">
     <fieldset class="layer-editor" data-editor-row>
       <legend></legend>

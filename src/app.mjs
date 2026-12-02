@@ -3,13 +3,15 @@ import { formatNumber as fmt, InputError, LAYER_IDS, solveWall } from './model.m
 const byId = id => document.getElementById(id);
 const editors = byId('editors');
 const add = byId('layer-add');
+const reverse = byId('reverse-order');
+const comparison = byId('comparison');
 const results = byId('results');
 const resultsJump = byId('results-jump');
 const status = byId('status');
-const graph = byId('wall-graph');
 const leftInput = byId('temp-left');
 const rightInput = byId('temp-right');
 const rows = () => Array.from(editors.children);
+let currentModel = null;
 let hoveredId = null;
 
 function editor(id, thickness, conductivity) {
@@ -21,71 +23,78 @@ function editor(id, thickness, conductivity) {
     input.id = `${id}-${key}`;
     input.value = value;
   }
-  for (const [selector, action] of [['[data-move="up"]', '左へ移動（上へ）'], ['[data-move="down"]', '右へ移動（下へ）'], ['[data-remove]', '削除']]) {
+  for (const [selector, action] of [['[data-move=up]', '左へ移動（上へ）'], ['[data-move=down]', '右へ移動（下へ）'], ['[data-remove]', '削除']]) {
     row.querySelector(selector).setAttribute('aria-label', `層 ${id} を${action}`);
   }
   return row;
 }
 
-function updateControls() {
-  const ordered = rows();
+function updateControls(ordered) {
   ordered.forEach((row, index) => {
-    row.querySelector('[data-move="up"]').disabled = index === 0;
-    row.querySelector('[data-move="down"]').disabled = index === ordered.length - 1;
+    row.querySelector('[data-move=up]').disabled = index === 0;
+    row.querySelector('[data-move=down]').disabled = index === ordered.length - 1;
     row.querySelector('[data-remove]').disabled = ordered.length === 1;
   });
   add.disabled = ordered.length === LAYER_IDS.length;
 }
 
-function svg(tag, attributes = {}, text) {
-  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
-  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, String(value));
-  if (text !== undefined) node.textContent = text;
-  return node;
+function html(tag, text) {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  return element;
 }
 
-function plot(model) {
+function svg(tag, attributes, text) {
+  const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, String(value));
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+function tickText(temperature) {
+  const decimal = String(temperature);
+  const scientific = temperature.toExponential();
+  return decimal.length > 7 && scientific.length < decimal.length ? scientific : decimal;
+}
+
+function plot(graph, model, domain, title, description) {
   const leftX = 72;
   const rightX = 380;
   const topY = 86;
   const bottomY = 166;
-  const points = model.nodes.map(node => {
-    const x = leftX + (rightX - leftX) * (node.xMm / model.totalThicknessMm);
-    // The temperature interpolation fraction is the cumulative resistance fraction.
-    // Using it directly preserves the profile even for nearly equal surface temperatures.
-    let y = (topY + bottomY) / 2;
-    if (model.flux > 0) y = topY + (bottomY - topY) * node.fraction;
-    if (model.flux < 0) y = bottomY - (bottomY - topY) * node.fraction;
+  const middleY = (topY + bottomY) / 2;
+  const points = model.nodes.map((node, i) => {
+    const x = i === model.layers.length ? rightX : leftX + (rightX - leftX) * (node.xMm / domain.totalThicknessMm);
+    // Resistance fractions retain the profile when endpoint temperatures are nearly equal.
+    let y = middleY;
+    if (domain.flux > 0) y = topY + (bottomY - topY) * node.fraction;
+    if (domain.flux < 0) y = bottomY - (bottomY - topY) * node.fraction;
     return { x, y };
   });
+  const [titleId, descId] = graph.getAttribute('aria-labelledby').split(' ');
   const parts = [
-    svg('title', { id: 'graph-title' }, '壁の断面と厚さ方向の温度分布'),
-    svg('desc', { id: 'graph-desc' }, `層順は ${model.layers.map(layer => layer.id).join('、')}。点は左右の表面と層の境界です。温度と位置の数値は図の下にあります。`),
+    svg('title', { id: titleId }, title),
+    svg('desc', { id: descId }, description),
     svg('line', { class: 'axis', x1: leftX, x2: rightX, y1: 194, y2: 194 }),
     svg('polygon', { class: 'axis-arrow', points: '380,191 386,194 380,197' }),
     svg('text', { x: leftX, y: 213 }, '0'),
-    svg('text', { x: 200, y: 213, 'text-anchor': 'middle' }, '位置 x（mm）'),
-    svg('text', { x: rightX, y: 213, 'text-anchor': 'end' }, fmt(model.totalThicknessMm))
+    svg('text', { x: (leftX + rightX) / 2, y: 213, 'text-anchor': 'middle' }, 'x (mm)'),
+    svg('text', { x: rightX, y: 213, 'text-anchor': 'end' }, fmt(domain.totalThicknessMm))
   ];
   for (const point of points) {
     parts.push(svg('line', { class: 'guide', x1: point.x, x2: point.x, y1: 36, y2: 194 }));
   }
-  parts.push(svg('text', { x: 4, y: 58, 'text-anchor': 'start', textLength: leftX - 12, lengthAdjust: 'spacingAndGlyphs' }, '温度（°C）'));
+  parts.push(svg('text', { x: leftX - 9, y: 58, 'text-anchor': 'end' }, 'T (°C)'));
   parts.push(svg('line', { class: 'axis', x1: leftX, x2: leftX, y1: topY, y2: bottomY }));
-  const high = Math.max(model.left, model.right);
-  const low = Math.min(model.left, model.right);
-  const ticks = high === low ? [[high, (topY + bottomY) / 2]] : [[high, topY], [low, bottomY]];
-  for (const [temperature, y] of ticks) {
-    const decimal = String(temperature);
-    const scientific = temperature.toExponential();
-    const label = decimal.length > 7 && scientific.length < decimal.length ? scientific : decimal;
-    // Use the clear space above or below the profile for values wider than the gutter.
+  const high = Math.max(domain.left, domain.right);
+  const low = Math.min(domain.left, domain.right);
+  const ticks = high === low ? [[tickText(high), middleY]] : [[tickText(high), topY], [tickText(low), bottomY]];
+  for (const [label, y] of ticks) {
     const wide = label.length > 4;
-    const dy = wide ? (y === bottomY ? 18 : -7) : 5;
     parts.push(svg('line', { class: 'axis', x1: leftX - 7, x2: leftX, y1: y, y2: y }));
     parts.push(svg('text', {
-      class: 'tick-value', x: wide ? leftX - 7 : leftX - 11, y, dy,
-      'text-anchor': wide ? 'start' : 'end'
+      class: 'tick-value', x: wide ? leftX - 7 : leftX - 11, y,
+      dy: wide ? (y === bottomY ? 20 : -7) : 5, 'text-anchor': wide ? 'start' : 'end'
     }, label));
   }
   model.layers.forEach((layer, i) => {
@@ -93,20 +102,56 @@ function plot(model) {
     const b = points[i + 1];
     const width = b.x - a.x;
     parts.push(svg('rect', { 'data-wall-band': layer.id, 'data-id': layer.id, x: a.x, width, y: 10, height: 26 }));
-    if (width >= 22) parts.push(svg('text', { class: 'band-label', x: a.x + width / 2, y: 28, 'text-anchor': 'middle' }, layer.id));
+    if (i > 0 && width > 3 && a.x - points[i - 1].x > 3) {
+      parts.push(svg('line', { class: 'band-seam', x1: a.x, x2: a.x, y1: 10, y2: 36 }));
+    }
+    const full = `${layer.id} ${fmt(layer.deltaT, true)} K`;
+    if (width >= 22) {
+      const label = width >= full.length * 11.2 + 8 ? full : layer.id;
+      parts.push(svg('text', { class: 'band-label', x: a.x + width / 2, y: 29, 'text-anchor': 'middle' }, label));
+    }
     parts.push(svg('line', { 'data-profile-segment': layer.id, 'data-id': layer.id, x1: a.x, x2: b.x, y1: a.y, y2: b.y }));
   });
-  for (const point of points) parts.push(svg('circle', { class: 'node', cx: point.x, cy: point.y, r: 2.8 }));
+  for (const point of points) parts.push(svg('circle', { class: 'node', cx: point.x, cy: point.y, r: 3.2 }));
+  // Use the open side of a single interface. Longer readouts stay in the HTML list.
+  if (model.layers.length === 2 && ticks.every(([label]) => label.length <= 4)) {
+    const temperature = fmt(model.nodes[1].temperature);
+    if (temperature.length <= 8) {
+      const point = points[1];
+      const toRight = rightX - point.x >= point.x - leftX;
+      const below = toRight ? model.flux < 0 : model.flux > 0;
+      parts.push(svg('text', {
+        class: 'interface-label', x: point.x + (toRight ? 9 : -9), y: point.y + (below ? 20 : -8),
+        'text-anchor': toRight ? 'start' : 'end'
+      }, `${temperature} °C`));
+    }
+  }
   graph.replaceChildren(...parts);
-  byId('interface-values').replaceChildren(...model.layers.slice(1).map((layer, i) =>
-    html('li', `${model.layers[i].id}・${layer.id} の境界（x = ${fmt(layer.xLeftMm)} mm） ${fmt(layer.tLeft)} °C`)
-  ));
 }
 
-function html(tag, text) {
-  const element = document.createElement(tag);
-  element.textContent = text;
-  return element;
+function renderSection(section, model, domain, phase, paired) {
+  const order = model.layers.map(layer => layer.id).join(' → ');
+  const signedFlux = fmt(model.flux, true);
+  section.querySelector('[data-phase]').textContent = phase;
+  section.querySelector('[data-role=order]').textContent = order;
+  section.querySelector('[data-flux-label]').textContent = paired ? '共通 q″' : '熱流束 q″';
+  const flux = section.querySelector('[data-role=flux]');
+  flux.dataset.value = String(model.flux);
+  flux.textContent = signedFlux;
+
+  const interfaces = model.layers.slice(1).map((layer, i) => {
+    const item = document.createElement('li');
+    item.dataset.role = `interface-${i + 1}`;
+    item.dataset.xMm = String(layer.xLeftMm);
+    item.dataset.temperature = String(layer.tLeft);
+    item.append(html('span', `${model.layers[i].id}・${layer.id} 界面`), ' ',
+      html('span', `x = ${fmt(layer.xLeftMm)} mm`), ' ', html('strong', `${fmt(layer.tLeft)} °C`));
+    return item;
+  });
+  if (!interfaces.length) interfaces.push(html('li', '1 層のため内部の界面なし'));
+  section.querySelector('.interfaces').replaceChildren(...interfaces);
+  const description = `左表面 ${model.left} °C、右表面 ${model.right} °C。右向きを正とする熱流束 ${signedFlux} W/m²。${interfaces.map(item => item.textContent).join('。')}。`;
+  plot(section.querySelector('svg'), model, domain, `${phase}の壁断面と温度分布　${order}`, description);
 }
 
 function card(layer) {
@@ -148,21 +193,33 @@ function highlight(id = hoveredId ?? layerIdOf(document.activeElement)) {
   }
 }
 
-function refresh() {
-  for (const input of document.querySelectorAll('input[aria-invalid]')) {
-    input.removeAttribute('aria-invalid');
-    input.setAttribute('aria-describedby', 'limits');
+function refresh(previous = null) {
+  const ordered = rows();
+  updateControls(ordered);
+  byId('before')?.remove();
+  comparison.dataset.state = 'single';
+  for (const field of document.querySelectorAll('[aria-invalid=true]')) {
+    field.removeAttribute('aria-invalid');
+    field.setAttribute('aria-describedby', 'limits');
   }
   let model;
   try {
-    model = solveWall({ left: leftInput.value, right: rightInput.value, layers: rows().map(row => ({
+    model = solveWall({ left: leftInput.value, right: rightInput.value, layers: ordered.map(row => ({
       id: row.dataset.id, thicknessMm: row.querySelector('[data-thickness]').value,
       conductivity: row.querySelector('[data-conductivity]').value
     })) });
   } catch (error) {
     if (!(error instanceof InputError)) throw error;
+    currentModel = null;
+    reverse.disabled = true;
     results.hidden = true;
     resultsJump.hidden = true;
+    byId('calculation-details').hidden = true;
+    byId('heat-flux').removeAttribute('data-value');
+    byId('heat-flux').textContent = '';
+    byId('wall-graph').replaceChildren();
+    byId('interface-values').replaceChildren();
+    byId('layer-results').replaceChildren();
     const field = byId(error.field);
     field?.setAttribute('aria-invalid', 'true');
     field?.setAttribute('aria-describedby', 'status limits');
@@ -170,15 +227,22 @@ function refresh() {
     return;
   }
   status.textContent = '';
-  const flux = byId('heat-flux');
-  flux.dataset.value = String(model.flux);
-  flux.textContent = fmt(model.flux, true);
+  currentModel = model;
+  reverse.disabled = model.layers.length === 1;
+  const after = byId('after');
+  renderSection(after, model, model, previous ? '変更後' : '現在', Boolean(previous));
+  if (previous) {
+    const before = byId('before-template').content.firstElementChild.cloneNode(true);
+    renderSection(before, previous, model, '変更前', true);
+    after.before(before);
+    comparison.dataset.state = 'paired';
+  }
   byId('direction').textContent = model.flux > 0 ? '左から右 →' : model.flux < 0 ? '← 右から左' : '熱流なし（等温）';
   byId('total-r').textContent = fmt(model.totalResistance);
   byId('surface-left').textContent = `${model.left} °C`;
   byId('surface-right').textContent = `${model.right} °C`;
-  plot(model);
   byId('layer-results').replaceChildren(...model.layers.map(card));
+  byId('calculation-details').hidden = false;
   results.hidden = false;
   resultsJump.hidden = false;
   highlight();
@@ -192,7 +256,14 @@ for (const event of ['pointerover', 'pointerout']) {
 }
 document.addEventListener('focusin', e => { hoveredId = null; highlight(layerIdOf(e.target)); });
 document.addEventListener('focusout', e => highlight(layerIdOf(e.relatedTarget)));
-for (const target of [leftInput, rightInput, editors]) target.addEventListener('input', refresh);
+for (const target of [leftInput, rightInput, editors]) target.addEventListener('input', () => refresh());
+reverse.addEventListener('click', () => {
+  if (!currentModel || currentModel.layers.length < 2) return;
+  const previous = currentModel;
+  editors.append(...rows().reverse());
+  refresh(previous);
+  reverse.focus({ preventScroll: true });
+});
 byId('swap-sides').addEventListener('click', () => {
   [leftInput.value, rightInput.value] = [rightInput.value, leftInput.value];
   refresh();
@@ -203,9 +274,8 @@ add.addEventListener('click', () => {
   if (!id) return;
   const row = editor(id, '10', '1');
   editors.append(row);
-  updateControls();
-  row.querySelector('[data-thickness]').focus();
   refresh();
+  row.querySelector('[data-thickness]').focus();
 });
 editors.addEventListener('click', e => {
   const button = e.target.closest('button');
@@ -219,16 +289,13 @@ editors.addEventListener('click', e => {
     row.remove();
     focusTarget = neighbor.querySelector('[data-thickness]');
   } else {
-    const up = button.dataset.move === 'up';
-    if (up) editors.insertBefore(row, ordered[index - 1]);
+    if (button.dataset.move === 'up') editors.insertBefore(row, ordered[index - 1]);
     else editors.insertBefore(ordered[index + 1], row);
     focusTarget = button;
   }
-  updateControls();
+  refresh();
   if (focusTarget.disabled) focusTarget = row.querySelector('[data-move]:enabled');
   focusTarget.focus();
-  refresh();
 });
 editors.append(editor('A', '10', '2'), editor('B', '30', '.5'));
-updateControls();
 refresh();
